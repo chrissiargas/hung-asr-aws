@@ -22,6 +22,7 @@ Output:   ~/{checkpoint_path}/whisper_ft_checkpoints/{machine}/{model}_{train}/{
 import argparse
 import json
 import os
+import random
 import socket
 import sys
 from datetime import datetime
@@ -61,7 +62,7 @@ def str2bool(value):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--exp", type=int, default=0, help="config of the Dual-Fusion run to match")
-    parser.add_argument("--datasets", nargs="+", required=True)
+    parser.add_argument("--datasets", nargs="+", default=None, help="required, except with --export_checkpoint")
     parser.add_argument("--filters", nargs="+", default=["duration", "length", "text"])
     parser.add_argument("--iters", type=int, default=800, help="validation samples per dataset")
     parser.add_argument("--interleave", type=str2bool, default=True)
@@ -76,7 +77,15 @@ def parse_args(argv=None):
     parser.add_argument("--max_steps", type=int, default=None)
     parser.add_argument("--per_device_train_batch_size", type=int, default=None)
     parser.add_argument("--gradient_accumulation_steps", type=int, default=None)
-    parser.add_argument("--per_device_eval_batch_size", type=int, default=None)
+    parser.add_argument("--per_device_eval_batch_size", type=int, default=None,
+                        help="any value: Whisper input is always 30 s, so it does not change the results")
+    parser.add_argument("--eval_steps", type=int, default=None, help="also sets save_steps (smoke tests)")
+    parser.add_argument("--dataloader_num_workers", type=int, default=None)
+    parser.add_argument("--reference_gpus", type=int, default=4,
+                        help="GPUs of the Dual-Fusion run: gradient accumulation is scaled so the effective batch "
+                             "(per-device batch x accumulation x GPUs) matches it on another number of GPUs")
+    parser.add_argument("--seed", type=int, default=42,
+                        help="seeds the validation subsample, so every rank (and every run) gets the same set")
     # run identity, same meaning as in speechLM_utils/train.py
     parser.add_argument("--restart", type=str2bool, default=True, help="false = resume --machine/--datetime")
     parser.add_argument("--machine", default=None)
@@ -168,13 +177,34 @@ def wer_metrics(refs, hyps):
     return metrics
 
 
-def build_training_arguments(args, shared, run_dir, learning_rate):
-    """`shared` is the Dual-Fusion `training_args` dict; explicit CLI values win over it."""
+def match_effective_batch(values, shared, reference_gpus, world_size):
+    """Set gradient_accumulation_steps so that per-device batch x accumulation x world_size equals the
+    Dual-Fusion run's per-device batch x accumulation x reference_gpus. Returns (effective, reference)."""
+    reference = (shared.get("per_device_train_batch_size", 8) * shared.get("gradient_accumulation_steps", 1)
+                 * reference_gpus)
+    per_step = values.get("per_device_train_batch_size", 8) * world_size
+    if reference % per_step:
+        raise ValueError(f"cannot reach the Dual-Fusion effective batch {reference} with "
+                         f"{values.get('per_device_train_batch_size', 8)} per device on {world_size} GPU(s): "
+                         f"pick --per_device_train_batch_size so that it divides {reference // world_size}, "
+                         f"or pass --gradient_accumulation_steps explicitly")
+    values["gradient_accumulation_steps"] = reference // per_step
+    return per_step * values["gradient_accumulation_steps"], reference
+
+
+def build_training_arguments(args, shared, run_dir, learning_rate, world_size=None):
+    """`shared` is the Dual-Fusion `training_args` dict; explicit CLI values win over it. With world_size
+    given and no explicit --gradient_accumulation_steps, the accumulation keeps the effective batch of the
+    Dual-Fusion run (see match_effective_batch)."""
     values = {key: shared[key] for key in SHARED_TRAINING_KEYS if key in shared}
     for key in ("max_steps", "per_device_train_batch_size", "gradient_accumulation_steps",
-                "per_device_eval_batch_size"):
+                "per_device_eval_batch_size", "eval_steps", "dataloader_num_workers"):
         if getattr(args, key) is not None:
             values[key] = getattr(args, key)
+    if args.eval_steps is not None:
+        values["save_steps"] = args.eval_steps  # load_best_model_at_end needs saves on eval steps
+    if world_size is not None and args.gradient_accumulation_steps is None:
+        match_effective_batch(values, shared, args.reference_gpus, world_size)
     values.setdefault("eval_steps", 500)
     values.setdefault("save_steps", values["eval_steps"])
     checkpointing = {"gradient_checkpointing": True,
@@ -215,28 +245,39 @@ def main():
     args = parse_args()
     if args.export_checkpoint:
         return export_lora_checkpoint(args.export_checkpoint)
+    if not args.datasets:
+        raise SystemExit("--datasets is required")
 
     import wandb
     from config.parser import Parser
     from preprocessing.prepare import make_data_module
 
-    rank, _, local_rank = fe.dist_info()
+    rank, world_size, local_rank = fe.dist_info()
     conf = Parser()
     conf.get_args(args.exp)
     df_args = conf.dual_fuse_args
     run_dir, date = get_run_dir(conf, args)
+    # check before the (slow) data loading
+    has_checkpoint = os.path.isdir(run_dir) and any(d.startswith("checkpoint-") for d in os.listdir(run_dir))
+    if not args.restart and not has_checkpoint:
+        raise FileNotFoundError(f"nothing to resume in {run_dir}")
     learning_rate = args.lr or DEFAULT_LR.get(args.train, df_args.lora_lr)
     lora_r = args.lora_r or df_args.lora_r
 
     model, processor = load_whisper(args.model_name, conf.language, spec_augment=df_args.spec_augment)
     model = set_trainable(model, args.train, lora_r)
     trainable, total = count_parameters(model)
-    training_args = build_training_arguments(args, df_args.training_args, run_dir, learning_rate)
+    training_args = build_training_arguments(args, df_args.training_args, run_dir, learning_rate, world_size)
+    effective_batch = (training_args.per_device_train_batch_size * training_args.gradient_accumulation_steps
+                       * world_size)
 
     run_config = {**vars(args), "language": conf.language, "learning_rate": learning_rate, "lora_r": lora_r,
                   "normalize": df_args.normalize, "interleave_temperature": df_args.interleave_temperature,
                   "randomize": df_args.randomize, "spec_augment": df_args.spec_augment,
-                  "trainable_parameters": trainable, "total_parameters": total}
+                  "trainable_parameters": trainable, "total_parameters": total, "world_size": world_size,
+                  "per_device_train_batch_size": training_args.per_device_train_batch_size,
+                  "gradient_accumulation_steps": training_args.gradient_accumulation_steps,
+                  "effective_batch_size": effective_batch}
     if rank == 0:
         os.makedirs(run_dir, exist_ok=True)
         print(json.dumps(run_config, indent=2, default=str))
@@ -249,6 +290,7 @@ def main():
                    group=f"{args.model_name.split('/')[-1]}_ft", config=run_config,
                    tags=["whisper_ft", args.train, *args.datasets])
 
+    random.seed(args.seed)  # get_data's validation subsample: same set on every rank
     bad_folder = join(os.path.expanduser("~"), conf.dataset_path, conf.language, "bad_folder")
     dataset = make_data_module(args.datasets, bad_folder, filters=args.filters,
                                micro_data=df_args.micro_data, train_samples=df_args.micro_size,
@@ -265,9 +307,6 @@ def main():
         compute_metrics=make_compute_metrics(processor.tokenizer),
         callbacks=[EarlyStoppingCallback(early_stopping_patience=df_args.early_stopping_patience)])
 
-    has_checkpoint = os.path.isdir(run_dir) and any(d.startswith("checkpoint-") for d in os.listdir(run_dir))
-    if not args.restart and not has_checkpoint:
-        raise FileNotFoundError(f"nothing to resume in {run_dir}")
     trainer.train(resume_from_checkpoint=not args.restart)
 
     if trainer.is_world_process_zero():

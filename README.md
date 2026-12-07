@@ -53,7 +53,7 @@ constructors/      one loader per corpus: download, resample to 16 kHz, write a 
 preprocessing/     text normalization, data-quality filters, splitting and interleaving
 speechLM_utils/    the model, training loop, collator, checkpointing (see its README)
 evaluations/       frozen-manifest evaluation harness, baselines, result tables and plots
-whisper_ft/        fine-tuned Whisper baseline: training script and collator
+whisper_ft/        fine-tuned Whisper baseline: training script, collator, data check, space runbook
 tb_utils/          TensorBoard helpers
 tests/             CPU-only unit tests, run by GitHub Actions on every push
 ```

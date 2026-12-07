@@ -1,0 +1,24 @@
+# Python packages for whisper_ft/train.py, evaluations/fair_inference.py and fair_eval.py on the B300 notebooks
+# ("space"), installed into a uv venv with Python 3.12 (see whisper_ft/SPACE.md).
+# torch: the CUDA 13 build that the asr-judge venv already runs on the B300s (sm_103); it is in the shared uv
+# cache, so it is not downloaded again. The rest follows environment.yml (conda env nemo2), so training and
+# scoring behave as in the Dual-Fusion runs.
+torch==2.14.0
+transformers==4.53.3
+tokenizers==0.21.4
+huggingface-hub==0.36.0
+datasets==3.6.0
+accelerate==1.12.0
+peft==0.18.0
+numpy==2.3.5          # as in the asr-judge venv (in the uv cache)
+safetensors
+jiwer==3.1.0
+num2words==0.5.14
+pandas
+pyyaml
+ruamel.yaml
+soundfile
+librosa
+wandb
+tensorboard
+pytest

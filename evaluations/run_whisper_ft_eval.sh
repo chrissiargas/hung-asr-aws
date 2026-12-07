@@ -8,12 +8,15 @@ set -euo pipefail
 
 LANG_TAG=hungarian
 # <run>/best, or any <run>/checkpoint-N of a full/decoder run (see whisper_ft/train.py)
-FT_MODEL=/home/jovyan/asr-shared/csiargka/cache/checkpoints/whisper_ft_checkpoints/MACHINE/whisper-large-v3_full/DATASETS@DATETIME/best
-FT_TAG=ft_full                  # names the output folder: whisper_${FT_TAG}_${DECODING}
-DECODING=plain                  # plain = the controlled comparison | whisper_standard | penalized | legacy
-MODEL_RUN=dual_fusion_plain     # Dual-Fusion run folder to compare against (same decoding for a controlled result)
-ZERO_SHOT_RUN=whisper_plain     # zero-shot Whisper run folder to compare against
+FT_MODEL=${FT_MODEL:-/home/jovyan/asr-shared/csiargka/cache/checkpoints/whisper_ft_checkpoints/MACHINE/whisper-large-v3_full/DATASETS@DATETIME/best}   # or FT_MODEL=... bash evaluations/run_whisper_ft_eval.sh
+FT_TAG=${FT_TAG:-ft_full}        # names the output folder: whisper_${FT_TAG}_${DECODING}
+DECODING=${DECODING:-plain}      # plain = the controlled comparison | whisper_standard | penalized | legacy
+MODEL_RUN=dual_fusion_plain      # Dual-Fusion run folder to compare against (same decoding for a controlled result)
+ZERO_SHOT_RUN=whisper_plain      # zero-shot Whisper run folder to compare against
 if (( $# )); then DATASETS=("$@"); else DATASETS=(common_voice fleurs massive voxpopuli yodas); fi
+# one process per visible GPU (4 on the Kubeflow box, 2 on a space notebook); NPROC=... overrides
+NPROC=${NPROC:-$(nvidia-smi -L 2>/dev/null | wc -l)}
+(( NPROC > 0 )) || { echo "no GPU visible (nvidia-smi -L); set NPROC" >&2; exit 1; }
 
 [[ -f "${FT_MODEL}/config.json" ]] || { echo "no model at ${FT_MODEL}; edit FT_MODEL" >&2; exit 1; }
 
@@ -26,7 +29,7 @@ for ds in "${DATASETS[@]}"; do
 
     # The fine-tuned model learned the training convention (numbers spelled out), so it is scored
     # like the Dual-Fusion model: --verbalize_numbers on.
-    [[ -f "${ft_out}/predictions.jsonl" ]] || torchrun --standalone --nproc_per_node=4 \
+    [[ -f "${ft_out}/predictions.jsonl" ]] || torchrun --standalone --nproc_per_node="$NPROC" \
         evaluations/fair_inference.py \
         --manifest "$manifest" --out "$ft_out" --model_name "$FT_MODEL" \
         --decoding "$DECODING" --verbalize_numbers on

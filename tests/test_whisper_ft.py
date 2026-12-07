@@ -134,3 +134,24 @@ def test_training_arguments_follow_the_shared_config_unless_overridden(tmp_path)
 def test_wer_metrics_skip_empty_references():
     metrics = wt.wer_metrics(["jó napot", ""], ["jó napot", "zaj"])
     assert metrics["wer"] == 0.0 and metrics["n_wer"] == 0.0
+
+
+def test_effective_batch_matches_the_dual_fusion_run_on_fewer_gpus(tmp_path):
+    shared = {"per_device_train_batch_size": 4, "gradient_accumulation_steps": 4, "max_steps": 10}
+    # Dual-Fusion: 4 x 4 x 4 GPUs = 64. On 2 GPUs the accumulation doubles ...
+    args = wt.parse_args(["--datasets", "fleurs", "--precision", "fp32"])
+    training_args = wt.build_training_arguments(args, shared, str(tmp_path), 1e-5, world_size=2)
+    assert training_args.gradient_accumulation_steps == 8
+    # ... or a bigger per-device batch takes its place
+    args = wt.parse_args(["--datasets", "fleurs", "--precision", "fp32", "--per_device_train_batch_size", "16"])
+    training_args = wt.build_training_arguments(args, shared, str(tmp_path), 1e-5, world_size=2)
+    assert (training_args.per_device_train_batch_size, training_args.gradient_accumulation_steps) == (16, 2)
+    # an explicit accumulation is kept as given
+    args = wt.parse_args(["--datasets", "fleurs", "--precision", "fp32", "--gradient_accumulation_steps", "3"])
+    assert wt.build_training_arguments(args, shared, str(tmp_path), 1e-5, world_size=2).gradient_accumulation_steps == 3
+
+
+def test_effective_batch_that_cannot_be_matched_is_an_error():
+    values = {"per_device_train_batch_size": 24}
+    with pytest.raises(ValueError, match="effective batch 64"):
+        wt.match_effective_batch(values, {"per_device_train_batch_size": 4, "gradient_accumulation_steps": 4}, 4, 2)
