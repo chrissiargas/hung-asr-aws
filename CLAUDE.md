@@ -40,6 +40,13 @@ python preprocessing/scan.py                  # hours / speakers / sample rate o
 `run_inference.sh` and `run_speechLM.sh` are the Whisper-only and model-only halves of `run_fair_eval.sh`.
 
 ```bash
+# Fine-tuned Whisper baseline: same data path and step budget as the Dual-Fusion run of --exp
+torchrun --standalone --nproc_per_node=4 whisper_ft/train.py --exp 2 --train full --datasets common_voice fleurs ...
+#   --train full | decoder (encoder frozen) | lora (merged on export);  --restart false --machine --datetime -> resume
+bash evaluations/run_whisper_ft_eval.sh [dataset ...]   # edit FT_MODEL etc. at the top; reuses the frozen manifests
+```
+
+```bash
 # Tests: CPU-only, no model downloads (pytest.ini sets testpaths=tests, pythonpath=.)
 pytest
 pytest tests/test_fair_eval.py::<test_name>        # single test
@@ -73,6 +80,9 @@ Transcript-quality filtering of the DataOcean/DataTang sets with an external LLM
 - `model.py::get_model` maps the config onto the constructor. `load_weights` loads only the trained submodules, filtered by key substring, and rewrites layer keys for the PEFT-wrapped LM. If you rename a trainable submodule, update `trained_keys` there and the loader in `evaluations/fair_speechLM.py`.
 - `data_collator.py::DataCollator` builds the Whisper features, the prompt and label tokens, and the auxiliary targets. `trainers.py::MultiLossTrainer` adds the auxiliary losses to the LM loss.
 - `two_stage: true` runs stage 1 (adapters and cross-attn only) into `<run>/stage1`, then stage 2 (LoRA on, adapters frozen) into `<run>/stage2`.
+
+### Fine-tuned Whisper baseline (`whisper_ft/`)
+`whisper_ft/train.py` fine-tunes `WhisperForConditionalGeneration` on the output of the same `make_data_module` call as `speechLM_utils/train.py`. Batch size, steps, eval/save cadence and early stopping default to `dual_fuse_args.training_args` of `--exp`; the CLI only overrides them. Runs go to `~/{checkpoint_path}/whisper_ft_checkpoints/{machine}/{model}_{train}/{datasets joined by +}@{date}/`, with the best-validation model plus processor exported to `best/`. That folder (or any `checkpoint-N` of a full/decoder run) is passed to `fair_inference.py --model_name`. LoRA checkpoints must be merged first (`--export_checkpoint`). The fine-tuned model learns verbalized numbers, so it is scored with `--verbalize_numbers on`. With two `whisper*` folders per test set, `collect_results.py` needs `--whisper <folder>`.
 
 ### Checkpoints and run identity
 `checkpoint.py::get_checkpoint` writes runs to:

@@ -53,6 +53,7 @@ constructors/      one loader per corpus: download, resample to 16 kHz, write a 
 preprocessing/     text normalization, data-quality filters, splitting and interleaving
 speechLM_utils/    the model, training loop, collator, checkpointing (see its README)
 evaluations/       frozen-manifest evaluation harness, baselines, result tables and plots
+whisper_ft/        fine-tuned Whisper baseline: training script and collator
 tb_utils/          TensorBoard helpers
 tests/             CPU-only unit tests, run by GitHub Actions on every push
 ```
@@ -93,6 +94,15 @@ are logged to Weights & Biases and TensorBoard.
 ```bash
 bash evaluations/run_fair_eval.sh fleurs voxpopuli
 python evaluations/collect_results.py runs/hungarian_*_test --bootstrap
+```
+
+A fine-tuned Whisper baseline, trained on the same data and step budget as the Dual-Fusion model, is
+produced by `whisper_ft/train.py` and evaluated on the same frozen manifests:
+
+```bash
+torchrun --standalone --nproc_per_node=4 whisper_ft/train.py --exp 2 --train full \
+    --datasets common_voice fleurs massive voxpopuli yodas
+bash evaluations/run_whisper_ft_eval.sh          # set FT_MODEL at the top to <run>/best
 ```
 
 `evaluations/fair_eval.py` makes system comparisons reproducible and controlled:
