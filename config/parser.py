@@ -4,6 +4,8 @@ import yaml
 from os.path import dirname, abspath
 from typing import Optional
 
+from config.paths import remap
+
 class Args:
     def __init__(self):
         pass
@@ -92,20 +94,21 @@ class Parser:
         args = self.parser.parse_args(args=[])
 
         self.language = args.data_args['language']
-        self.tmpdir = args.data_args['tmpdir']
-        self.hf_cache = args.data_args['hf_cache']
-        self.dataset_path = args.data_args['dataset_path']
+        # absolute paths of the old box are rewritten by ASR_PATH_MAP (config/paths.py)
+        self.tmpdir = remap(args.data_args['tmpdir'])
+        self.hf_cache = remap(args.data_args['hf_cache'])
+        self.dataset_path = remap(args.data_args['dataset_path'])
         self.sampling_rate = args.data_args['sampling_rate']
         self.other_to_train = args.data_args['other_to_train']
 
         self.datasets = args.main_args['datasets']
         self.split_type = args.main_args['split_type']
         self.splitting = args.main_args['splitting']
-        self.results_path = args.main_args['results_path']
-        self.checkpoint_path = args.main_args['checkpoint_path']
+        self.results_path = remap(args.main_args['results_path'])
+        self.checkpoint_path = remap(args.main_args['checkpoint_path'])
 
         self.dual_fuse_args = Args()
-        self.dual_fuse_args.checkpoint_path = args.dual_fuse_args['checkpoint_path']
+        self.dual_fuse_args.checkpoint_path = remap(args.dual_fuse_args['checkpoint_path'])
 
         ## Data Configurations
         self.dual_fuse_args.randomize = args.dual_fuse_args['randomize']

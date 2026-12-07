@@ -4,22 +4,23 @@ How to train and evaluate the `whisper_ft/` baseline on the space notebooks. The
 `whisper_ft/README.md`; this file only covers what is different on space. Run each command on one line
 (long pasted lines get split).
 
-**The trick:** every path in the configs, manifests and blacklists starts with
-`/home/jovyan/asr-shared/csiargka/...` (the old Kubeflow box). A symlink makes that path point to
-`/data/sdp-asr-segr/common` on every notebook, so nothing has to be rewritten. The frozen test manifests
-also stay byte-identical, which `fair_eval` checks with a sha256.
+**Old paths:** the configs, manifests and blacklists were written on the old Kubeflow box, so their paths
+start with `/home/jovyan/asr-shared/csiargka/...`. The files are not rewritten (blacklists match manifest
+paths as exact strings, and `fair_eval` checks the frozen test manifests with a sha256). Instead the env
+file sets `ASR_PATH_MAP`, and the code (`config/paths.py`) swaps that prefix for `$B` whenever it opens a
+path: config paths, training audio, test audio.
 
 | What | Where |
 | --- | --- |
-| this repo | `$B/projects/hung-asr` (`$HREPO`) |
+| this repo | `$B/projects/hung-asr-aws` (`$HREPO`) |
 | Python env | `$B/venvs/hung-asr` (`$V`), uv venv, Python 3.12, `whisper_ft/requirements-space.txt` |
-| datasets | `/data/sdp-asr-segr/common/datasets/hungarian` (seen as `/home/jovyan/asr-shared/csiargka/cache/datasets/hungarian`) |
-| Whisper weights | `$B/hf` (seen as the config's `hf_cache`) |
+| datasets, blacklists | `$B/cache/datasets/hungarian/` (all nine sets and `bad_folder/`, copied in November) |
+| Whisper weights | `$B/hf`, linked as `$B/cache/huggingface` (the config's `hf_cache`) |
 | checkpoints | `$B/cache/checkpoints/whisper_ft_checkpoints/space/...` |
 | logs | `$B/logs/` |
 
 `B=/data/sdp-asr-segr/common/csiargka`. Everything in this table is on `/data`, so it is shared by all
-notebooks and survives restarts. The `/home/jovyan` link does **not**: redo step 2 after every restart.
+notebooks and survives restarts.
 
 ## 0. Bring over from the old box (once)
 
@@ -31,8 +32,7 @@ The training must see the same data as the Dual-Fusion run, so first find that r
 | the config of that `--exp` (not in git) | `config/my_config_exp<N>.yaml` | `$HREPO/config/` |
 | frozen test manifests | `<old repo>/manifests/` | `$HREPO/manifests/` |
 | finished test runs (Dual-Fusion, zero-shot Whisper) | `<old repo>/runs/` | `$HREPO/runs/` |
-| every dataset of the run that is not on space yet (public sets) | `.../datasets/hungarian/<dataset>/` | `/data/sdp-asr-segr/common/datasets/hungarian/<dataset>/` |
-| their blacklists | `.../datasets/hungarian/bad_folder/<dataset>/` | `.../hungarian/bad_folder/<dataset>/` |
+| a dataset or blacklist that step 2's check reports missing | `.../datasets/hungarian/...` | `$B/cache/datasets/hungarian/...` |
 
 Step 2's check lists exactly what is still missing, so you can run it first and copy only that.
 
@@ -40,18 +40,19 @@ Step 2's check lists exactly what is still missing, so you can run it first and 
 
 Repo (same GitHub token procedure as for asr-judge-aws):
 ```bash
-cd /data/sdp-asr-segr/common/csiargka/projects && git clone https://github.com/chrissiargas/hung-asr-aws.git hung-asr
+cd /data/sdp-asr-segr/common/csiargka/projects && git clone https://github.com/chrissiargas/hung-asr-aws.git
 ```
 
 Env file `nano /data/sdp-asr-segr/common/csiargka/hung-asr.env`:
 ```bash
 source /data/sdp-asr-segr/common/csiargka/asr-judge.env     # certificates, proxy, HF_HUB_OFFLINE, uv dirs
 export B=/data/sdp-asr-segr/common/csiargka
-export HREPO=$B/projects/hung-asr V=$B/venvs/hung-asr
+export HREPO=$B/projects/hung-asr-aws V=$B/venvs/hung-asr
 export PATH=$V/bin:$PATH                                     # python / torchrun / pytest of this venv
+export ASR_PATH_MAP=/home/jovyan/asr-shared/csiargka=$B       # old-box paths in configs/manifests -> /data
 export WANDB_API_KEY=<your key>
 # the Dual-Fusion run to match (step 0)
-export EXP=2 DS="common_voice fleurs massive voxpopuli yodas" FILTERS="duration length text"
+export EXP=2 DS="common_voice fleurs speech_massive voxpopuli yodas" FILTERS="duration length text"
 ```
 ```bash
 source /data/sdp-asr-segr/common/csiargka/hung-asr.env
@@ -66,36 +67,28 @@ uv venv --python 3.12.12 --python-preference only-managed $V
 uv pip install --python $V/bin/python -r $HREPO/whisper_ft/requirements-space.txt
 ```
 ```bash
-cd $HREPO && python -m pytest tests/test_whisper_ft.py -q
+cd $HREPO && python -m pytest tests/test_whisper_ft.py tests/test_paths.py -q
 ```
-Expect `12 passed`.
+Expect `17 passed`.
 
-Links on `/data` that make the old config paths work. Look first:
+The config's `hf_cache` must find the Whisper weights in `$B/hf` (done 2026-12-07):
 ```bash
-ls -ld $B/cache/datasets $B/cache/huggingface
+ln -s $B/hf $B/cache/huggingface && ls $B/cache/huggingface/hub
 ```
-If both say `No such file or directory`:
-```bash
-ln -s /data/sdp-asr-segr/common/datasets $B/cache/datasets && ln -s $B/hf $B/cache/huggingface
-```
-If one of them exists as a real folder, do not link; send me the `ls -ld` output.
+The datasets need no link: they are already in `$B/cache/datasets/hungarian`.
+`speech_massive` is the folder name on disk, so `--datasets` says `speech_massive`, not `massive`
+(the test manifest is still `manifests/hungarian_massive_test.jsonl`).
 
 ## 2. Every new notebook (and after every restart)
 
 ```bash
 source /data/sdp-asr-segr/common/csiargka/hung-asr.env && echo "source $B/hung-asr.env" >> ~/.bashrc
 ```
-```bash
-ls -la /home/jovyan 2>&1 | head -5
-```
-If `/home/jovyan/asr-shared` does not exist yet:
-```bash
-mkdir -p /home/jovyan && ln -sfn /data/sdp-asr-segr/common /home/jovyan/asr-shared
-```
 Check that the data resolves exactly as training will see it. This takes seconds and reads no audio:
 ```bash
 cd $HREPO && python whisper_ft/check_data.py --exp $EXP --datasets $DS --filters $FILTERS
 ```
+Its first line must show the `ASR_PATH_MAP` pair, and the `dataset_path` must start with `/data/...`.
 It must end with `all checks passed`. Each `FAIL` line names the missing file (see the table at the end).
 
 ## 3. Smoke run (about 10 minutes, nothing is logged to W&B)
@@ -180,7 +173,8 @@ Then follow `whisper_ft/README.md` 3c for the table. Other variants: `FT_TAG=ft_
 | --- | --- |
 | check: `no folder .../<dataset>/manifests` | the dataset is not on space: copy it (step 0) |
 | check: `no validation manifest` for a dataocean/datatang set | its `hungarian_{train,validation,test}_default.json` files are missing: copy them from the old box (do not set `splitting: true`) |
-| check: `first audio file resolves` FAIL | the manifest's path prefix is not `/home/jovyan/asr-shared/...`: send me the printed path |
+| check: `first audio file resolves` FAIL | the manifest's prefix is not covered by `ASR_PATH_MAP`: send me the printed path (another pair can be added after `;`) |
+| check: `ASR_PATH_MAP: unset`, paths still `/home/jovyan/...` | the env file is not sourced, or lacks the `ASR_PATH_MAP` line |
 | check: blacklist FAIL | copy `bad_folder/<dataset>/` from the old box, or rerun `preprocessing/irregularities.py` for that dataset |
 | check: `openai/whisper-large-v3 in the HF cache of my_config.yaml` FAIL | the `$B/cache/huggingface` link of step 1 is missing |
 | `We couldn't connect to 'https://huggingface.co'` | same as above; `HF_HUB_OFFLINE=1` comes from asr-judge.env |

@@ -170,7 +170,10 @@ def iter_audio_batches(rows, batch_size):
     """Decode and resample through the same datasets.Audio path that training used."""
     from datasets import Audio, Dataset
 
-    dataset = Dataset.from_dict({"audio": [r["audio_filepath"] for r in rows]})
+    from config.paths import remap
+
+    # frozen manifests keep the paths they were built with; ASR_PATH_MAP points them at this machine
+    dataset = Dataset.from_dict({"audio": [remap(r["audio_filepath"]) for r in rows]})
     dataset = dataset.cast_column("audio", Audio(sampling_rate=SAMPLING_RATE))
     for start in range(0, len(rows), batch_size):
         audio = dataset[start:start + batch_size]["audio"]

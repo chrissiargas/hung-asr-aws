@@ -14,13 +14,14 @@ from os.path import abspath, dirname, exists, join
 sys.path.insert(0, dirname(dirname(abspath(__file__))))
 
 from config.parser import Parser  # noqa: E402
+from config.paths import path_map, remap  # noqa: E402
 
 
 def first_audio(manifest):
     with open(manifest, encoding="utf-8") as f:
         for line in f:
             if line.strip():
-                return json.loads(line).get("audio_filepath")
+                return remap(json.loads(line).get("audio_filepath"))
     return None
 
 
@@ -46,6 +47,7 @@ def main():
 
     conf = Parser()
     conf.get_args(args.exp)
+    print(f"ASR_PATH_MAP: {path_map() or 'unset'}")
     print(f"config exp {args.exp}: dataset_path={conf.dataset_path} hf_cache={conf.hf_cache}")
     report(not conf.splitting, "main_args.splitting is false (true would rewrite the split files on every rank)")
     if conf.splitting:

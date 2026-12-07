@@ -62,6 +62,7 @@ Transcript-quality filtering of the DataOcean/DataTang sets with an external LLM
 - `config/parser.py::Parser.get_args(exp)` loads the YAML. It has four top-level sections: `data_args`, `main_args`, `dual_fuse_args`, `eval_args`. **Every key that the parser reads must exist in the YAML**, and unknown top-level sections fail an assert. When you add a model option, add it to `parser.py` and to *every* `my_config*.yaml`.
 - `speechLM_utils/environment.py::set_environment()` must run **before any Hugging Face import**. It sets `HF_HOME`, `HF_DATASETS_CACHE` and `TMPDIR` from the config. Entrypoints call it at the top of the file.
 - Paths in the config are joined under `~` (`os.path.join(os.path.expanduser('~'), ...)`), so absolute paths in YAML override that.
+- `config/paths.py::remap` rewrites path prefixes from the `ASR_PATH_MAP` env var (`old=new;...`). The parser applies it to the config paths, `prepare.get_data` to manifest `audio_filepath`s (after the blacklist match, which stays on the original string), and `fair_eval.iter_audio_batches` to frozen test manifests. Manifests and blacklists from the old Kubeflow box keep their `/home/jovyan/...` paths on disk.
 
 ### Data layout and loading
 **`readme_loading.md` is the detailed guide to the local/proprietary data pipeline** (dataocean/datatang constructors, resume logic, splitting, blacklists, manual steps, known bugs). Read it before touching any of these files.

@@ -3,6 +3,7 @@ import os
 from typing import Dict, Optional
 from datasets import Dataset, Audio, interleave_datasets, concatenate_datasets, DatasetDict
 
+from config.paths import remap
 from preprocessing.split import splitter
 import random
 from preprocessing.normalize import normalize
@@ -148,7 +149,9 @@ def get_data(paths, bad_folder: str, process: bool = True,
                     item = json.loads(line)
                     item['index'] = l
                     item['dataset_name'] = name
+                    # blacklists hold the paths as written in the manifest: match first, then remap
                     if item.get("audio_filepath") not in bad_filepaths:
+                        item['audio_filepath'] = remap(item.get('audio_filepath'))
                         dataset.append(item)
 
         else:
@@ -158,6 +161,7 @@ def get_data(paths, bad_folder: str, process: bool = True,
                     item = json.loads(line)
                     item['index'] = l
                     item['dataset_name'] = name
+                    item['audio_filepath'] = remap(item.get('audio_filepath'))
                     dataset.append(item)
 
         if iters:
