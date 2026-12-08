@@ -113,6 +113,7 @@ To check the result (hours, sample counts, speakers/sessions, sample rate, examp
 |---|---|
 | `true` | Reads `manifests/hungarian.json` and **regenerates** `hungarian_{train,validation,test}_{split_type}.json` every time `split()` is called. That means every training launch and every `build-manifest`, and with `torchrun` every rank writes the same files. |
 | `false`, and the manifests folder has **> 3 files** | Uses the existing `hungarian_{split}_{split_type}.json` files. |
+| `false`, **> 3 files**, no `_{split_type}` file, but all three of `hungarian_{train,validation,test}.json` exist | Uses those three files. A lone `hungarian_train.json` (the constructor's unsplit output) is never used as the train split. |
 | `false`, and the folder has **≤ 3 files** | Uses `hungarian.json` as **train only**. Validation and test get nothing from this dataset. |
 
 The "> 3 files" test counts *every* file in `manifests/` (`hungarian.json`, a leftover `hungarian_train.json`, a `.tmp`, ...). It does not check that the split files exist.

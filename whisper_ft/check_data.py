@@ -100,11 +100,16 @@ def main():
                  if resolved[split].get(dataset) and exists(resolved[split][dataset])}
         if is_local(dataset):
             # all three splits share one clips folder, so only the split manifests keep test audio out
-            split_file = f"{conf.language}_train_{conf.split_type}.json"
             train = found.get("train", "")
-            report(os.path.basename(train) == split_file,
-                   f"{dataset}: train uses the split manifest {split_file} (got {train or None}); the unsplit "
-                   f"{conf.language}.json also holds the validation and test clips")
+            report(bool(train) and os.path.basename(train) != f"{conf.language}.json",
+                   f"{dataset}: train uses a split manifest (got {train or None}), not the unsplit "
+                   f"{conf.language}.json that also holds the validation and test clips")
+            full = join(root, dataset, "manifests", f"{conf.language}.json")
+            if len(found) == 3 and exists(full):
+                rows, total = sum(count_lines(m) for m in found.values()), count_lines(full)
+                if rows != total:
+                    print(f"note  {dataset}: the three splits hold {rows} rows, {conf.language}.json holds {total} "
+                          f"(the splits were not made from this file)")
             report("test" in found, f"{dataset}: test split manifest present, so the held-out clips are known")
         for (a, b), shared in split_overlaps(found).items():
             report(shared == 0, f"{dataset}: {a} and {b} manifests share {shared} audio files")
@@ -117,7 +122,8 @@ def main():
             if not manifest:
                 manifest = resolved[split].get(dataset)
                 report(False, f"{dataset}: no {split} manifest (got {manifest}); local sets need "
-                              f"{conf.language}_{{train,validation,test}}_{conf.split_type}.json in manifests/")
+                              f"{conf.language}_{{train,validation,test}}_{conf.split_type}.json (or all three "
+                              f"{conf.language}_{{train,validation,test}}.json) in manifests/")
                 continue
             audio = first_audio(manifest)
             report(True, f"{dataset} {split}: {count_lines(manifest)} rows in {manifest}")

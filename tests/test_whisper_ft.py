@@ -175,3 +175,32 @@ def test_split_overlaps_counts_audio_listed_in_two_split_manifests(tmp_path):
     leaky = {**splits, "train": manifest("full.json", range(6))}
     assert split_overlaps(leaky) == {("test", "train"): 2, ("test", "validation"): 0, ("train", "validation"): 1}
     assert is_local("datatang_asr_1") and is_local("dataocean_asr_657") and not is_local("fleurs")
+
+
+def test_splitter_reads_plainly_named_split_files_of_local_sets(tmp_path, monkeypatch):
+    pytest.importorskip("pandas")  # preprocessing/split.py imports it; not in tests/requirements.txt
+    from config.parser import Parser
+    from preprocessing.split import splitter
+
+    conf = Parser()
+    conf.get_args()
+    monkeypatch.setenv("ASR_PATH_MAP", f"{conf.dataset_path}={tmp_path}")
+    folder = tmp_path / conf.language / "datatang_asr_2" / "manifests"
+    folder.mkdir(parents=True)
+
+    def resolve():
+        return {split: files.get("datatang_asr_2", "").rsplit("/", 1)[-1]
+                for split, files in splitter().split(datasets=["datatang_asr_2"]).items()}
+
+    lang = conf.language
+    for name in (f"{lang}.json", f"{lang}_train.json", "notes.txt", "all.tmp"):
+        (folder / name).write_text("")
+    # a lone {language}_train.json is the constructor's unsplit output: never the train split
+    assert resolve() == {"train": "", "validation": "", "test": ""}
+    for split in ("validation", "test"):
+        (folder / f"{lang}_{split}.json").write_text("")
+    assert resolve() == {s: f"{lang}_{s}.json" for s in ("train", "validation", "test")}
+    # files named after the split type win
+    for split in ("train", "validation", "test"):
+        (folder / f"{lang}_{split}_{conf.split_type}.json").write_text("")
+    assert resolve() == {s: f"{lang}_{s}_{conf.split_type}.json" for s in ("train", "validation", "test")}

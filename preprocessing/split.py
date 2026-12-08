@@ -151,6 +151,17 @@ class splitter:
                             manifest_file = os.path.join(manifest_folder, f'{self.conf.language}_{split}_{self.conf.split_type}.json')
                             if os.path.exists(manifest_file):
                                 manifests[split][dataset] = manifest_file
+
+                        # Split files stored under the public naming ({language}_{split}.json). Only used
+                        # when all three exist and no _{split_type} file does: a lone {language}_train.json
+                        # is the constructor's unsplit output and must not be read as the train split.
+                        plain = {split: os.path.join(manifest_folder, f'{self.conf.language}_{split}.json')
+                                 for split in ['train', 'validation', 'test']}
+                        if not any(dataset in manifests[split] for split in plain) \
+                                and all(os.path.exists(file) for file in plain.values()):
+                            print(f'[{dataset}] using {self.conf.language}_{{train,validation,test}}.json')
+                            for split, manifest_file in plain.items():
+                                manifests[split][dataset] = manifest_file
                     else:
                         manifest_file = os.path.join(manifest_folder, f'{self.conf.language}.json')
                         manifests['train'][dataset] = manifest_file

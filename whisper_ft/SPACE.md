@@ -173,10 +173,10 @@ Then follow `whisper_ft/README.md` 3c for the table. Other variants: `FT_TAG=ft_
 | Symptom | Fix |
 | --- | --- |
 | check: `no folder .../<dataset>/manifests` | the dataset is not on space: copy it (step 0) |
-| check: `no validation manifest` for a dataocean/datatang set | its `hungarian_{train,validation,test}_default.json` files are missing: copy them from the old box (do not set `splitting: true`) |
+| check: `no validation manifest` for a dataocean/datatang set | its split files are missing: `manifests/` needs `hungarian_{train,validation,test}_default.json`, or all three of `hungarian_{train,validation,test}.json`. Copy them from the old box (do not set `splitting: true`) |
 | check: `first audio file resolves` FAIL | the manifest's prefix is not covered by `ASR_PATH_MAP`: send me the printed path (another pair can be added after `;`) |
 | check: `ASR_PATH_MAP: unset`, paths still `/home/jovyan/...` | the env file is not sourced, or lacks the `ASR_PATH_MAP` line |
-| check: `train uses the split manifest` FAIL, or manifests `share N audio files` | stop: training would see held-out clips. The dataocean/datatang sets keep the clips of all three splits in one `hungarian_train_clips/` folder, so only their `hungarian_{train,validation,test}_default.json` files separate the splits. Copy exactly those files from the old box |
+| check: `train uses a split manifest` FAIL, or manifests `share N audio files` | stop: training would see held-out clips. The dataocean/datatang sets keep the clips of all three splits in one `hungarian_train_clips/` folder, so only their split manifests separate the splits. Copy exactly those files from the old box |
 | check: blacklist FAIL | copy `bad_folder/<dataset>/` from the old box, or rerun `preprocessing/irregularities.py` for that dataset. For a dataocean/datatang set that script only writes `train/` (from the unsplit manifest); it lists every clip, so copy its CSVs into `validation/` and `test/` |
 | check: `openai/whisper-large-v3 in the HF cache of my_config.yaml` FAIL | the `$B/cache/huggingface` link of step 1 is missing |
 | `We couldn't connect to 'https://huggingface.co'` | same as above; `HF_HUB_OFFLINE=1` comes from asr-judge.env |

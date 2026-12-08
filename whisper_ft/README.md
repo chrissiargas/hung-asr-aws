@@ -24,10 +24,12 @@ Run everything from the repo root, on the remote GPU box, in the `nemo2` env.
 - The blacklists for every requested filter exist
   (`bad_folder/{dataset}/{split}/bad_by_{filter}.csv`); otherwise data loading calls `exit()`.
 - `main_args.splitting` is `false` in the config, so the ranks do not rewrite the split files.
-- For the dataocean/datatang sets, `manifests/` holds `hungarian_{train,validation,test}_{split_type}.json`.
+- For the dataocean/datatang sets, `manifests/` holds `hungarian_{train,validation,test}_{split_type}.json`,
+  or all three of `hungarian_{train,validation,test}.json`.
   These sets keep the clips of all three splits in one `hungarian_train_clips/` folder, so the split
   manifests are the only thing that keeps test audio out of training. If they are missing, the splitter
-  silently trains on the unsplit `hungarian.json`, which includes the validation and test clips.
+  either drops the dataset or trains on the unsplit `hungarian.json`, which includes the validation and
+  test clips.
 
 `python whisper_ft/check_data.py --exp 2 --datasets ... --filters ...` checks all of this in seconds.
 
