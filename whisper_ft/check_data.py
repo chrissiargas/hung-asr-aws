@@ -26,6 +26,11 @@ def first_audio(manifest):
     return None
 
 
+def count_lines(path):
+    with open(path, "rb") as f:
+        return sum(1 for _ in f)
+
+
 def audio_paths(manifest):
     with open(manifest, encoding="utf-8") as f:
         return [json.loads(line).get("audio_filepath") for line in f if line.strip()]
