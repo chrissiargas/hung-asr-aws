@@ -1,5 +1,7 @@
 """Whisper fine-tuning baseline (whisper_ft/): collator, trainable-parameter modes, training arguments
 and export. Uses a tiny randomly initialized Whisper, so nothing is downloaded."""
+import json
+
 import numpy as np
 import pytest
 import torch
@@ -155,3 +157,21 @@ def test_effective_batch_that_cannot_be_matched_is_an_error():
     values = {"per_device_train_batch_size": 24}
     with pytest.raises(ValueError, match="effective batch 64"):
         wt.match_effective_batch(values, {"per_device_train_batch_size": 4, "gradient_accumulation_steps": 4}, 4, 2)
+
+
+def test_split_overlaps_counts_audio_listed_in_two_split_manifests(tmp_path):
+    from whisper_ft.check_data import is_local, split_overlaps
+
+    def manifest(name, clips):  # local sets: every split points into the same train_clips folder
+        path = tmp_path / name
+        path.write_text("".join(json.dumps({"audio_filepath": f"/d/hungarian_train_clips/{c}.wav"}) + "\n"
+                                for c in clips), encoding="utf-8")
+        return str(path)
+
+    splits = {"train": manifest("train.json", [0, 1, 2]), "validation": manifest("val.json", [3]),
+              "test": manifest("test.json", [4, 5])}
+    assert set(split_overlaps(splits).values()) == {0}
+    # the unsplit manifest used as train holds the validation and test clips too
+    leaky = {**splits, "train": manifest("full.json", range(6))}
+    assert split_overlaps(leaky) == {("test", "train"): 2, ("test", "validation"): 0, ("train", "validation"): 1}
+    assert is_local("datatang_asr_1") and is_local("dataocean_asr_657") and not is_local("fleurs")

@@ -11,7 +11,8 @@ import os
 import sys
 from os.path import abspath, dirname, exists, join
 
-sys.path.insert(0, dirname(dirname(abspath(__file__))))
+REPO = dirname(dirname(abspath(__file__)))
+sys.path.insert(0, REPO)
 
 from config.parser import Parser  # noqa: E402
 from config.paths import path_map, remap  # noqa: E402
@@ -25,9 +26,24 @@ def first_audio(manifest):
     return None
 
 
-def count_lines(path):
-    with open(path, "rb") as f:
-        return sum(1 for _ in f)
+def audio_paths(manifest):
+    with open(manifest, encoding="utf-8") as f:
+        return [json.loads(line).get("audio_filepath") for line in f if line.strip()]
+
+
+def split_overlaps(manifests):
+    """{(split_a, split_b): number of audio files listed in both} for every pair of split manifests.
+
+    The manifests are the only thing that separates the splits: the local (dataocean/datatang) sets keep
+    the clips of all three splits in one `{language}_train_clips/` folder, so a wrong or missing split
+    file silently puts held-out audio into training."""
+    paths = {split: set(audio_paths(manifest)) for split, manifest in manifests.items()}
+    names = sorted(paths)
+    return {(a, b): len(paths[a] & paths[b]) for i, a in enumerate(names) for b in names[i + 1:]}
+
+
+def is_local(dataset):
+    return "dataocean" in dataset or "datatang" in dataset  # the rule preprocessing/split.py uses
 
 
 def main():
@@ -70,13 +86,31 @@ def main():
     present = [d for d in args.datasets if os.path.isdir(join(root, d, "manifests"))]
     for dataset in sorted(set(args.datasets) - set(present)):
         report(False, f"{dataset}: no folder {join(root, dataset, 'manifests')}")
-    resolved = splitter(exp=args.exp).split(datasets=present) if present else {"train": {}, "validation": {}}
+    resolved = splitter(exp=args.exp).split(datasets=present) if present else {}
+    resolved = {split: resolved.get(split, {}) for split in ("train", "validation", "test")}
     bad_folder = join(root, "bad_folder")
     for dataset in present:
         print(f"== {dataset}")
+        found = {split: resolved[split][dataset] for split in resolved
+                 if resolved[split].get(dataset) and exists(resolved[split][dataset])}
+        if is_local(dataset):
+            # all three splits share one clips folder, so only the split manifests keep test audio out
+            split_file = f"{conf.language}_train_{conf.split_type}.json"
+            train = found.get("train", "")
+            report(os.path.basename(train) == split_file,
+                   f"{dataset}: train uses the split manifest {split_file} (got {train or None}); the unsplit "
+                   f"{conf.language}.json also holds the validation and test clips")
+            report("test" in found, f"{dataset}: test split manifest present, so the held-out clips are known")
+        for (a, b), shared in split_overlaps(found).items():
+            report(shared == 0, f"{dataset}: {a} and {b} manifests share {shared} audio files")
+        frozen = join(REPO, "manifests", f"{conf.language}_{dataset.replace('speech_massive', 'massive')}_test.jsonl")
+        if "train" in found and exists(frozen):
+            shared = len(set(audio_paths(found["train"])) & set(audio_paths(frozen)))
+            report(shared == 0, f"{dataset}: train manifest and frozen test manifest {frozen} share {shared} audio files")
         for split in ("train", "validation"):
-            manifest = resolved[split].get(dataset)
-            if not manifest or not exists(manifest):
+            manifest = found.get(split)
+            if not manifest:
+                manifest = resolved[split].get(dataset)
                 report(False, f"{dataset}: no {split} manifest (got {manifest}); local sets need "
                               f"{conf.language}_{{train,validation,test}}_{conf.split_type}.json in manifests/")
                 continue

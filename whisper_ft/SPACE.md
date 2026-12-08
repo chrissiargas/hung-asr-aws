@@ -89,7 +89,8 @@ Check that the data resolves exactly as training will see it. This takes seconds
 cd $HREPO && python whisper_ft/check_data.py --exp $EXP --datasets $DS --filters $FILTERS
 ```
 Its first line must show the `ASR_PATH_MAP` pair, and the `dataset_path` must start with `/data/...`.
-It must end with `all checks passed`. Each `FAIL` line names the missing file (see the table at the end).
+For every dataset it also verifies that the train, validation and test manifests (and the frozen test
+manifest in `manifests/`, if present) share no audio file. It must end with `all checks passed`. Each `FAIL` line names the missing file (see the table at the end).
 
 ## 3. Smoke run (about 10 minutes, nothing is logged to W&B)
 
@@ -175,7 +176,8 @@ Then follow `whisper_ft/README.md` 3c for the table. Other variants: `FT_TAG=ft_
 | check: `no validation manifest` for a dataocean/datatang set | its `hungarian_{train,validation,test}_default.json` files are missing: copy them from the old box (do not set `splitting: true`) |
 | check: `first audio file resolves` FAIL | the manifest's prefix is not covered by `ASR_PATH_MAP`: send me the printed path (another pair can be added after `;`) |
 | check: `ASR_PATH_MAP: unset`, paths still `/home/jovyan/...` | the env file is not sourced, or lacks the `ASR_PATH_MAP` line |
-| check: blacklist FAIL | copy `bad_folder/<dataset>/` from the old box, or rerun `preprocessing/irregularities.py` for that dataset |
+| check: `train uses the split manifest` FAIL, or manifests `share N audio files` | stop: training would see held-out clips. The dataocean/datatang sets keep the clips of all three splits in one `hungarian_train_clips/` folder, so only their `hungarian_{train,validation,test}_default.json` files separate the splits. Copy exactly those files from the old box |
+| check: blacklist FAIL | copy `bad_folder/<dataset>/` from the old box, or rerun `preprocessing/irregularities.py` for that dataset. For a dataocean/datatang set that script only writes `train/` (from the unsplit manifest); it lists every clip, so copy its CSVs into `validation/` and `test/` |
 | check: `openai/whisper-large-v3 in the HF cache of my_config.yaml` FAIL | the `$B/cache/huggingface` link of step 1 is missing |
 | `We couldn't connect to 'https://huggingface.co'` | same as above; `HF_HUB_OFFLINE=1` comes from asr-judge.env |
 | hangs at `wandb.init`, or W&B SSL errors | `export WANDB_MODE=offline`, restart; later `wandb sync $HREPO/wandb/offline-run-*` |
