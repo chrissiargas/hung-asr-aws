@@ -120,3 +120,28 @@ def test_paired_bootstrap_detects_a_clearly_better_system():
     delta, low, high, p_value = fe.paired_bootstrap(errors_a, errors_b, n_ref, n_boot=500, seed=0)
 
     assert delta < 0 and high < 0 and p_value < 0.01
+
+
+# ----------------------------------------------------------------------------- error profile
+def test_error_profile_buckets_long_audio_and_lists_error_words(tmp_path, capsys):
+    from evaluations import error_profile as ep
+
+    records = [
+        {"id": "a:0", "reference_raw": "jó napot kívánok", "hypothesis_raw": "hát jó napot kívánok", "duration": 4.0},
+        {"id": "a:1", "reference_raw": "szép idő van ma", "hypothesis_raw": "szép idő van", "duration": 6.0},
+        {"id": "a:2", "reference_raw": "egy kettő három négy", "duration": 34.0, "hit_cap": True,
+         "hypothesis_raw": "egy kettő három négy négy négy négy négy négy"},
+    ]
+    (tmp_path / "predictions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    (tmp_path / "run_config.json").write_text(json.dumps(
+        {"system": "whisper", "decoding": {"preset": "plain"}, "verbalize_numbers": False}), encoding="utf-8")
+
+    assert ep.repeats_ngram("a b c a b c a b c".split()) and not ep.repeats_ngram("a b c d".split())
+    inserted, deleted, substituted = ep.error_words([("jó napot", "hát jó napot"), ("egy ketto", "egy kettő")])
+    assert inserted == {"hát": 1} and not deleted and substituted == {"ketto -> kettő": 1}
+
+    ep.profile(str(tmp_path))
+    out = capsys.readouterr().out
+    assert "> 30 s utterances: 33.3% of utterances, 71.4% of all errors" in out
+    assert "top inserted words on <= 30 s (1 in all): hát (1)" in out
+    assert "top deleted words on <= 30 s (1 in all): ma (1)" in out
