@@ -113,7 +113,9 @@ def build_manifest(exp, datasets, split, out_path, check_train_overlap=True):
     conf = Parser()
     conf.get_args(exp)
     splits = splitter(conf=conf).split(datasets=list(datasets))
-    raw = get_data(splits[split], "", process=False, filters=None, split=split)
+    # Paths are frozen exactly as the source manifest has them (no ASR_PATH_MAP), so the same test set
+    # gives a byte-identical manifest, and the same sha256, on every machine. They are remapped on load.
+    raw = get_data(splits[split], "", process=False, filters=None, split=split, remap_paths=False)
 
     rows, dropped = [], []
     for name, items in raw.items():
@@ -140,7 +142,7 @@ def build_manifest(exp, datasets, split, out_path, check_train_overlap=True):
 
     if check_train_overlap and split != "train":
         # Speaker-disjoint splits are not text-disjoint; an LLM decoder can exploit repeated sentences.
-        train = get_data(splits["train"], "", process=False, filters=None, split="train")
+        train = get_data(splits["train"], "", process=False, filters=None, split="train", remap_paths=False)
         train_texts = {normalize_nwer(it.get("text") or "") for items in train.values() for it in items}
         overlap = [r["id"] for r in rows if normalize_nwer(r["reference_raw"]) in train_texts]
         meta["n_reference_text_also_in_train"] = len(overlap)

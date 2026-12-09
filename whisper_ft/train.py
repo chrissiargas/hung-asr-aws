@@ -241,6 +241,18 @@ def export_lora_checkpoint(checkpoint):
     print(f"merged model written to {out_dir}")
 
 
+def init_wandb(wandb, **kwargs):
+    """Start the W&B run; if the server cannot be reached (blocked network, bad key), log offline
+    instead of losing the training run. The offline run can be uploaded later with `wandb sync`."""
+    try:
+        return wandb.init(**kwargs)
+    except Exception as error:  # wandb raises CommError / UsageError / AuthenticationError here
+        reason = str(error).strip().splitlines()[0][:200] if str(error).strip() else type(error).__name__
+        print(f"W&B is not reachable ({type(error).__name__}: {reason}); logging offline under ./wandb/offline-run-*")
+        os.environ["WANDB_MODE"] = "offline"
+        return wandb.init(mode="offline", **kwargs)
+
+
 def main():
     args = parse_args()
     if args.export_checkpoint:
@@ -285,7 +297,7 @@ def main():
         if args.restart:
             with open(join(run_dir, "whisper_ft_config.json"), "w", encoding="utf-8") as f:
                 json.dump(run_config, f, indent=2, default=str)
-        wandb.init(entity="chrissiargas-innoetics", project="Hungarian-ASR",
+        init_wandb(wandb, entity="chrissiargas-innoetics", project="Hungarian-ASR",
                    name=f"{date}-WhisperFT-{args.train}-Exp:{args.exp}",
                    group=f"{args.model_name.split('/')[-1]}_ft", config=run_config,
                    tags=["whisper_ft", args.train, *args.datasets])

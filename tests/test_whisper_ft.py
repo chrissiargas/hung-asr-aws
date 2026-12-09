@@ -204,3 +204,20 @@ def test_splitter_reads_plainly_named_split_files_of_local_sets(tmp_path, monkey
     for split in ("train", "validation", "test"):
         (folder / f"{lang}_{split}_{conf.split_type}.json").write_text("")
     assert resolve() == {s: f"{lang}_{s}_{conf.split_type}.json" for s in ("train", "validation", "test")}
+
+
+def test_wandb_falls_back_to_offline_when_the_server_is_unreachable(monkeypatch):
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    calls = []
+
+    class FakeWandb:
+        @staticmethod
+        def init(**kwargs):
+            calls.append(kwargs)
+            if kwargs.get("mode") != "offline":
+                raise ConnectionError("<html>blocked by the web filter</html>")
+            return "offline-run"
+
+    assert wt.init_wandb(FakeWandb, project="p") == "offline-run"
+    assert calls == [{"project": "p"}, {"project": "p", "mode": "offline"}]
+    assert wt.os.environ["WANDB_MODE"] == "offline"

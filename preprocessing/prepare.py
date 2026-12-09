@@ -121,7 +121,8 @@ def get_typed_data(dataset,
 def get_data(paths, bad_folder: str, process: bool = True,
              type: int = 1, iters: Optional[int] = None, has_duration: bool = False,
              randomize: bool = False, seed: int = 42, normalized: bool = True, norm_mono: bool = False,
-             filters: List[str] = None, split: str = '', normalize_type: str = 'default'):
+             filters: List[str] = None, split: str = '', normalize_type: str = 'default',
+             remap_paths: bool = True):
 
     datasets = {}
     for name, path in paths.items():
@@ -151,7 +152,8 @@ def get_data(paths, bad_folder: str, process: bool = True,
                     item['dataset_name'] = name
                     # blacklists hold the paths as written in the manifest: match first, then remap
                     if item.get("audio_filepath") not in bad_filepaths:
-                        item['audio_filepath'] = remap(item.get('audio_filepath'))
+                        if remap_paths:
+                            item['audio_filepath'] = remap(item.get('audio_filepath'))
                         dataset.append(item)
 
         else:
@@ -161,7 +163,8 @@ def get_data(paths, bad_folder: str, process: bool = True,
                     item = json.loads(line)
                     item['index'] = l
                     item['dataset_name'] = name
-                    item['audio_filepath'] = remap(item.get('audio_filepath'))
+                    if remap_paths:
+                        item['audio_filepath'] = remap(item.get('audio_filepath'))
                     dataset.append(item)
 
         if iters:

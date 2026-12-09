@@ -41,3 +41,25 @@ def test_config_paths_follow_the_map(monkeypatch):
     assert conf.hf_cache == f"{NEW}/cache/huggingface"
     assert conf.dual_fuse_args.checkpoint_path == conf.checkpoint_path == f"{NEW}/cache/checkpoints"
     assert conf.tmpdir == "tmp"
+
+
+def test_frozen_test_manifest_keeps_the_source_paths(tmp_path, monkeypatch):
+    pytest.importorskip("datasets")
+    pytest.importorskip("pandas")
+    import json
+
+    from evaluations import fair_eval as fe
+
+    conf = Parser()
+    conf.get_args()
+    monkeypatch.setenv(paths.ENV_VAR, f"{conf.dataset_path}={tmp_path};{OLD}={NEW}")
+    folder = tmp_path / conf.language / "fleurs" / "manifests"
+    folder.mkdir(parents=True)
+    for split in ("train", "test"):
+        (folder / f"{conf.language}_{split}.json").write_text(
+            json.dumps({"audio_filepath": f"{OLD}/clips/{split}.wav", "text": f"szöveg {split}", "duration": 1.0}) + "\n",
+            encoding="utf-8")
+    out = tmp_path / "frozen.jsonl"
+    fe.build_manifest(0, ["fleurs"], "test", str(out))
+    rows, _ = fe.load_manifest(str(out))
+    assert [r["audio_filepath"] for r in rows] == [f"{OLD}/clips/test.wav"]  # not the remapped path

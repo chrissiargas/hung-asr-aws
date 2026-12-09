@@ -50,7 +50,7 @@ export B=/data/sdp-asr-segr/common/csiargka
 export HREPO=$B/projects/hung-asr-aws V=$B/venvs/hung-asr
 export PATH=$V/bin:$PATH                                     # python / torchrun / pytest of this venv
 export ASR_PATH_MAP=/home/jovyan/asr-shared/csiargka=$B       # old-box paths in configs/manifests -> /data
-export WANDB_API_KEY=<your key>
+export WANDB_MODE=offline                                     # the space web filter blocks the W&B API
 # the Dual-Fusion run to match (step 0)
 export EXP=2 DS="common_voice fleurs speech_massive voxpopuli yodas" FILTERS="duration length text"
 ```
@@ -140,7 +140,7 @@ grep -o "'eval_wer': [0-9.]*" $B/logs/wft_full.log | tail
 ```bash
 pgrep -af whisper_ft/train.py; nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv
 ```
-W&B: project `Hungarian-ASR`, run `<date>-WhisperFT-full-Exp:<N>`.
+W&B is offline on space (see Troubleshooting); after a `wandb sync` elsewhere the run is `<date>-WhisperFT-full-Exp:<N>` in project `Hungarian-ASR`.
 
 Training stops at `max_steps`, or earlier when `eval_wer` has not improved for 15 evaluations. It then
 writes `<run>/best/` and the log ends with `evaluate with: --model_name <run>/best`.
@@ -180,7 +180,7 @@ Then follow `whisper_ft/README.md` 3c for the table. Other variants: `FT_TAG=ft_
 | check: blacklist FAIL | copy `bad_folder/<dataset>/` from the old box, or rerun `preprocessing/irregularities.py` for that dataset. For a dataocean/datatang set that script only writes `train/` (from the unsplit manifest); it lists every clip, so copy its CSVs into `validation/` and `test/` |
 | check: `openai/whisper-large-v3 in the HF cache of my_config.yaml` FAIL | the `$B/cache/huggingface` link of step 1 is missing |
 | `We couldn't connect to 'https://huggingface.co'` | same as above; `HF_HUB_OFFLINE=1` comes from asr-judge.env |
-| hangs at `wandb.init`, or W&B SSL errors | `export WANDB_MODE=offline`, restart; later `wandb sync $HREPO/wandb/offline-run-*` |
+| `wandb: ERROR` with a WebKeeper HTML page, a hang at `wandb.init`, or W&B SSL errors | the space web filter blocks the W&B API. Put `export WANDB_MODE=offline` in `hung-asr.env`, re-source, restart. The run is kept in `$HREPO/wandb/offline-run-*`; `wandb sync` only works from a machine that can reach W&B, so copy that folder there first. TensorBoard logs are in the run folder either way |
 | `Bus error`, `DataLoader worker ... killed`, NCCL `shm` errors | `/dev/shm` is too small (`df -h /dev/shm`): add `--dataloader_num_workers 1` and `export NCCL_SHM_DISABLE=1` |
 | `CUDA out of memory` | `--per_device_train_batch_size 8` |
 | `cannot reach the Dual-Fusion effective batch` | pick a per-device batch that divides the number printed |
